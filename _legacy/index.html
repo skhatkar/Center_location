@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>HP Exam Center Map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.Default.css" />
+<style>
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,sans-serif}
+  #header{position:absolute;top:0;left:0;right:0;height:56px;background:#1e3a8a;color:#fff;display:flex;align-items:center;padding:0 16px;z-index:1000;box-shadow: 0 2px 5px rgba(0,0,0,0.2);}
+  #header h1{font-size:18px;margin:0;flex:1}
+  #header a, #header button{color:#fff;margin-left:12px;text-decoration:none;font-size:13px; font-weight: 500; background:transparent; border:1px solid rgba(255,255,255,0.4); padding:6px 12px; border-radius:4px; cursor:pointer;}
+  #header button:hover, #header a:hover{background:rgba(255,255,255,0.1);}
+  
+  #summary{position:absolute;top:56px;left:0;right:0;height:36px;background:#f9fafb;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;gap:20px;padding:0 16px;font-size:12px;z-index:999}
+  #sidebar{position:absolute;top:92px;left:0;width:320px;bottom:0;background:#fff;overflow-y:auto;z-index:998;border-right:1px solid #e5e7eb;padding:12px}
+  #map{position:absolute;top:92px;left:320px;right:0;bottom:0}
+  #sidebar input,#sidebar select{width:100%;padding:6px;margin-bottom:8px;border:1px solid #d1d5db;border-radius:4px;font-size:13px;background:#fff}
+  
+  .center-row{padding:8px;border-bottom:1px solid #f3f4f6;cursor:pointer;font-size:13px}
+  .center-row:hover{background:#eff6ff}
+  .center-row.highlight{background:#dbeafe}
+  .center-row .name{font-weight:600;color:#111827}
+  .center-row .meta{color:#6b7280;font-size:11px;margin-top:2px}
+  
+  .pill{display:inline-block;padding:1px 7px;border-radius:999px;font-size:10px;font-weight:600;color:#fff}
+  .pill.Active{background:#16a34a} .pill.Maintenance{background:#f59e0b} .pill.Inactive{background:#9ca3af}
+  
+  #legend{position:absolute;bottom:20px;right:20px;background:rgba(255,255,255,.96);padding:12px 14px;border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,.15);z-index:999;font-size:12px;line-height:1.6}
+  #legend h4{margin:0 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#6b7280}
+  
+  .popup-card{font-family:system-ui,sans-serif}
+  .popup-card h3{margin:0 0 4px;font-size:14px}
+  .popup-card .sub{font-size:11px;color:#6b7280;margin-bottom:8px}
+  .popup-card .row{display:flex;justify-content:space-between;font-size:12px;padding:2px 0;gap:8px}
+  .popup-card .label{color:#6b7280}
+  .popup-card hr{border:0;border-top:1px solid #e5e7eb;margin:8px 0}
+  .popup-card .chip{display:inline-block;padding:1px 5px;margin:1px;border-radius:3px;font-size:10px;background:#dcfce7;color:#166534}
+  .popup-card .chip.no{background:#fee2e2;color:#991b1b}
+  
+  /* NEW: Chart Styles */
+  .chart-container { margin-top: 20px; border-top: 1px solid #e5e7eb; padding-top: 12px; }
+  .chart-title { font-size: 12px; font-weight: 600; color: #374151; margin-bottom: 8px; text-transform: uppercase; }
+  .bar-row { display: flex; align-items: center; margin-bottom: 6px; font-size: 11px; }
+  .bar-label { width: 80px; color: #6b7280; }
+  .bar-bg { flex: 1; background: #f3f4f6; border-radius: 4px; height: 12px; overflow: hidden; margin-left: 8px; }
+  .bar-fill { height: 100%; background: #3b82f6; border-radius: 4px; transition: width 0.5s ease; }
+  .bar-value { width: 40px; text-align: right; font-weight: 600; color: #374151; margin-left: 8px; }
+
+  @media(max-width:768px){#sidebar{width:220px}#map{left:220px}#summary{gap:10px;overflow-x:auto}}
+
+  /* NEW: Print Mode CSS */
+  @media print {
+    #header, #sidebar, #summary, #legend, .leaflet-control-zoom, .leaflet-control-attribution, button { display: none !important; }
+    #map { position: absolute; top: 0; left: 0; width: 100%; height: 100vh; }
+    body { background: #fff; }
+  }
+</style>
+</head>
+<body>
+<div id="header">
+  <h1>HP Exam Center Map</h1>
+  <button id="print-btn">🖨️ Print PDF</button>
+  <a href="admin.html">Admin</a>
+</div>
+<div id="summary">
+  <span><b id="s-centers">—</b> Centers</span>
+  <span><b id="s-active">—</b> Active</span>
+  <span><b id="s-maint">—</b> Maintenance</span>
+  <span><b id="s-seats">—</b> Total seats</span>
+  <span><b id="s-capacity">—</b> Daily capacity</span>
+  <span><b id="s-occ">—</b>% Avg occupancy</span>
+</div>
+<div id="sidebar">
+  <input id="search" placeholder="Search name / code…"/>
+  <select id="filter-district"><option value="">All districts</option></select>
+  <select id="filter-status">
+    <option value="">All statuses</option><option>Active</option><option>Maintenance</option><option>Inactive</option>
+  </select>
+  <select id="filter-type">
+    <option value="">All types</option><option>Government</option><option>Private</option>
+  </select>
+  
+  <!-- NEW: District Chart Container -->
+  <div class="chart-container" id="chart-container">
+    <div class="chart-title">Seats by District</div>
+    <div id="chart-bars"></div>
+  </div>
+
+  <div id="list" style="margin-top: 15px; border-top: 1px solid #e5e7eb; padding-top: 10px;"></div>
+</div>
+<div id="map"></div>
+<div id="legend">
+  <h4>Circle size = seats</h4>
+  <div style="margin-bottom:8px;">● 100 &nbsp; ● 300 &nbsp; ● 600</div>
+  
+  <h4>Color Mode</h4>
+  <select id="color-mode" style="padding:4px; border-radius:4px; border:1px solid #ccc; font-size:11px; width:100%;">
+    <option value="status">Status (Active/Maint/Inactive)</option>
+    <option value="occupancy">Occupancy %</option>
+  </select>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.4.1/dist/leaflet.markercluster.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+
+<script>
+const { SUPABASE_URL, SUPABASE_ANON_KEY } = window.APP_CONFIG;
+const supa = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+const map = L.map('map', { zoomControl: false }).setView([31.7, 77.1], 8);
+L.control.zoom({ position: 'topright' }).addTo(map); // Move zoom to top right
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { attribution: 'Tiles &copy; Esri' }).addTo(map);
+
+const markerClusterGroup = L.markerClusterGroup();
+map.addLayer(markerClusterGroup);
+
+let allCenters = [];
+const markers = new Map();
+let currentColorMode = 'status';
+
+function getColor(c) {
+  if (currentColorMode === 'status') {
+    return c.status === 'Active' ? '#16a34a' : c.status === 'Maintenance' ? '#f59e0b' : '#9ca3af';
+  } else {
+    if (c.occupancy_percent >= 90) return '#16a34a';
+    if (c.occupancy_percent >= 70) return '#f59e0b';
+    if (c.occupancy_percent > 0) return '#dc2626';
+    return '#9ca3af';
+  }
+}
+
+const radius = n => 6 + Math.sqrt(n || 0) * 1.4;
+
+function popupHtml(c){
+  const chip = (l, ok) => `<span class="chip ${ok?'':'no'}">${ok?'✓':'✗'} ${l}</span>`;
+  return `<div class="popup-card">
+    <h3>${c.name}</h3>
+    <div class="sub">${c.center_code} · ${c.type}</div>
+    <div class="row"><span class="label">Status</span><span class="pill ${c.status}">${c.status}</span></div>
+    <div class="row"><span class="label">District</span><span>${c.district}</span></div>
+    <div class="row"><span class="label">Coordinator</span><span>${c.coordinator||'—'}</span></div>
+    <div class="row"><span class="label">Phone</span><a href="tel:${c.phone}">${c.phone||'—'}</a></div>
+    <hr>
+    <div class="row"><span class="label">Total seats</span><b>${c.total_seats}</b></div>
+    <div class="row"><span class="label">Daily capacity</span><b>${c.daily_capacity}</b></div>
+    <hr>
+    <div>${chip('Power',c.power_backup)}${chip('Gen',c.generator)}${chip('CCTV',c.cctv)}${chip('Bio',c.biometric)}${chip('UPS',c.ups)}${chip('Access',c.accessible)}</div>
+    ${c.exam_name?`<hr>
+      <div class="row"><span class="label">Exam</span><b>${c.exam_name}</b></div>
+      <div class="row"><span class="label">Occupancy</span><b>${c.occupancy_percent}%</b></div>`:''}
+    <hr>
+    <!-- NEW: Directions Button -->
+    <a href="https://www.google.com/maps/dir/?api=1&destination=${c.latitude},${c.longitude}" target="_blank" style="display:block; text-align:center; background:#1e3a8a; color:#fff; padding:6px; border-radius:4px; text-decoration:none; font-size:12px; font-weight:600; margin-top:8px;">🧭 Get Directions</a>
+  </div>`;
+}
+
+function renderList(centers){
+  const el = document.getElementById('list');
+  el.innerHTML = centers.length
+    ? centers.map(c=>`<div class="center-row" data-id="${c.id}">
+        <div class="name">${c.name}</div>
+        <div class="meta">${c.district} · ${c.total_seats} seats · <span class="pill ${c.status}">${c.status}</span></div>
+      </div>`).join('')
+    : '<div style="padding:16px;color:#6b7280;font-size:13px">No centers match.</div>';
+  el.querySelectorAll('.center-row').forEach(r=>{
+    r.onclick = ()=>{
+      const c = centers.find(x=>x.id===r.dataset.id);
+      if(!c) return;
+      map.flyTo([c.latitude,c.longitude], 12, {duration:1});
+      const m = markers.get(c.id); 
+      if(m) { markerClusterGroup.zoomToShowLayer(m, () => { m.openPopup(); }); }
+    };
+  });
+}
+
+// NEW: Render District Chart
+function renderChart(centers) {
+  const districtSeats = {};
+  centers.forEach(c => {
+    districtSeats[c.district] = (districtSeats[c.district] || 0) + c.total_seats;
+  });
+  
+  // Sort descending by seats
+  const sorted = Object.entries(districtSeats).sort((a,b) => b[1] - a[1]);
+  const maxSeats = sorted.length > 0 ? sorted[0][1] : 1;
+  
+  const chartEl = document.getElementById('chart-bars');
+  chartEl.innerHTML = sorted.map(([district, seats]) => {
+    const pct = Math.round((seats / maxSeats) * 100);
+    return `<div class="bar-row">
+      <div class="bar-label">${district}</div>
+      <div class="bar-bg"><div class="bar-fill" style="width:${pct}%"></div></div>
+      <div class="bar-value">${seats}</div>
+    </div>`;
+  }).join('');
+}
+
+function renderMarkers(centers){
+  markerClusterGroup.clearLayers(); markers.clear();
+  centers.forEach(c=>{
+    const m = L.circleMarker([c.latitude,c.longitude],{
+      radius: radius(c.total_seats), fillColor: getColor(c),
+      color:'#fff', weight:2, fillOpacity:.8
+    });
+    m.bindTooltip(`${c.name} · ${c.total_seats} seats`, {direction:'top'});
+    m.bindPopup(popupHtml(c), {maxWidth:320});
+    m.on('click', ()=>{
+      document.querySelectorAll('.center-row').forEach(x=>x.classList.remove('highlight'));
+      const row = document.querySelector(`.center-row[data-id="${c.id}"]`);
+      if(row){ row.classList.add('highlight'); row.scrollIntoView({behavior:'smooth',block:'nearest'}); }
+    });
+    markerClusterGroup.addLayer(m);
+    markers.set(c.id, m);
+  });
+}
+
+function updateSummary(){
+  const active = allCenters.filter(c=>c.status==='Active').length;
+  const maint = allCenters.filter(c=>c.status==='Maintenance').length;
+  const totalSeats = allCenters.reduce((s,c)=>s+c.total_seats,0);
+  const capacity = allCenters.reduce((s,c)=>s+c.daily_capacity,0);
+  const withCap = allCenters.filter(c=>c.daily_capacity>0);
+  const avgOcc = withCap.length ? Math.round(withCap.reduce((s,c)=>s+c.occupancy_percent,0)/withCap.length*10)/10 : 0;
+  document.getElementById('s-centers').textContent = allCenters.length;
+  document.getElementById('s-active').textContent = active;
+  document.getElementById('s-maint').textContent = maint;
+  document.getElementById('s-seats').textContent = totalSeats.toLocaleString();
+  document.getElementById('s-capacity').textContent = capacity.toLocaleString();
+  document.getElementById('s-occ').textContent = avgOcc;
+}
+
+function applyFilters(){
+  const q = document.getElementById('search').value.toLowerCase().trim();
+  const d = document.getElementById('filter-district').value;
+  const s = document.getElementById('filter-status').value;
+  const t = document.getElementById('filter-type').value;
+  const filtered = allCenters.filter(c =>
+    (!q || c.name.toLowerCase().includes(q) || c.center_code.toLowerCase().includes(q)) &&
+    (!d || c.district === d) && (!s || c.status === s) && (!t || c.type === t)
+  );
+  renderList(filtered); renderMarkers(filtered); renderChart(filtered); // Update Chart
+}
+
+document.getElementById('color-mode').addEventListener('change', (e) => {
+  currentColorMode = e.target.value;
+  applyFilters();
+});
+
+// NEW: Print Button Logic
+document.getElementById('print-btn').onclick = () => {
+  window.print();
+};
+
+async function load(){
+  const { data, error } = await supa.from('centers').select('*').order('district');
+  if(error){ document.getElementById('list').innerHTML = `<div style="padding:16px;color:#dc2626;font-size:12px">Could not load: ${error.message}</div>`; return; }
+  allCenters = data || [];
+  
+  const districts = [...new Set(allCenters.map(c=>c.district))].sort();
+  const dEl = document.getElementById('filter-district');
+  districts.forEach(d=>{ const o=document.createElement('option'); o.value=o.textContent=d; dEl.appendChild(o); });
+  
+  updateSummary();
+  renderList(allCenters); 
+  renderMarkers(allCenters);
+  renderChart(allCenters); // Initial Chart Load
+  
+  ['search','filter-district','filter-status','filter-type'].forEach(id=>{
+    document.getElementById(id).addEventListener('input', applyFilters);
+  });
+}
+
+load();
+</script>
+</body>
+</html>
